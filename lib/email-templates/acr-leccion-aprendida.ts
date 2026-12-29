@@ -3,6 +3,7 @@ export interface AcrLeccionAprendidaData {
   cliente: string;
   proceso: string;
   descripcion: string;
+  correcciones: string[];
   causasRaiz: string[];
   planAccion: string[];
   /** Full URL to the ACR detail page, e.g. https://acr.solutionsandpayroll.com/dashboard/historial-acr/27 */
@@ -15,10 +16,15 @@ export function buildAcrLeccionAprendidaHtml(data: AcrLeccionAprendidaData): str
     cliente,
     proceso,
     descripcion,
+    correcciones,
     causasRaiz,
     planAccion,
     acr_url,
   } = data;
+
+  const correccionesHtml = correcciones.length > 0
+    ? correcciones.map((c, i) => `<div class="acr-card"><div class="acr-card-label">Corrección Inmediata ${i + 1}</div><div class="acr-card-value">${c}</div></div>`).join('\n')
+    : '<div class="acr-card full"><div class="acr-card-value text-slate-400 italic">No se registraron actividades de corrección</div></div>';
 
   const causasHtml = causasRaiz.length > 0
     ? causasRaiz.map((c, i) => `<div class="acr-card"><div class="acr-card-label">Causa Raíz ${i + 1}</div><div class="acr-card-value">${c}</div></div>`).join('\n')
@@ -115,6 +121,12 @@ export function buildAcrLeccionAprendidaHtml(data: AcrLeccionAprendidaData): str
     <div class="section-title">Descripción de la Situación</div>
     <div class="message-box">
       <p>${descripcion || '<span class="text-slate-400 italic">Sin descripción</span>'}</p>
+    </div>
+
+    <!-- CORRECCIÓN -->
+    <div class="section-title">Correcciones Inmediatas</div>
+    <div class="acr-grid">
+      ${correccionesHtml}
     </div>
 
     <!-- CAUSAS RAÍZ -->

@@ -1,6 +1,11 @@
 /**
  * Script de prueba para el correo de Lección Aprendida (ACR cerrada)
- * Usa datos reales de la ACR #023
+ * Lee los datos reales de una ACR desde la base de datos.
+ *
+ * Uso:  node scripts/test-leccion-aprendida.js [consecutivo]
+ * Ej.:  node scripts/test-leccion-aprendida.js 028
+ *
+ * Destinatario de la prueba: automatizacion2@solutionsandpayroll.com
  */
 
 const fs = require('fs');
@@ -22,6 +27,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const nodemailer = require('nodemailer');
+const { neon } = require('@neondatabase/serverless');
 
 // Configuración SMTP
 const SMTP_HOST = process.env.OUTLOOK_SMTP_HOST ?? 'smtp.office365.com';
@@ -44,7 +50,11 @@ const transporter = nodemailer.createTransport({
 
 // Plantilla HTML (copiada de acr-leccion-aprendida.ts)
 function buildAcrLeccionAprendidaHtml(data) {
-  const { consecutivo, cliente, proceso, descripcion, causasRaiz, planAccion, acr_url } = data;
+  const { consecutivo, cliente, proceso, descripcion, correcciones, causasRaiz, planAccion, acr_url } = data;
+
+  const correccionesHtml = correcciones.length > 0
+    ? correcciones.map((c, i) => `<div class="acr-card"><div class="acr-card-label">Corrección Inmediata ${i + 1}</div><div class="acr-card-value">${c}</div></div>`).join('\n')
+    : '<div class="acr-card full"><div class="acr-card-value text-slate-400 italic">No se registraron actividades de corrección</div></div>';
 
   const causasHtml = causasRaiz.length > 0
     ? causasRaiz.map((c, i) => `<div class="acr-card"><div class="acr-card-label">Causa Raíz ${i + 1}</div><div class="acr-card-value">${c}</div></div>`).join('\n')
@@ -139,6 +149,11 @@ function buildAcrLeccionAprendidaHtml(data) {
       <p>${descripcion || '<span class="text-slate-400 italic">Sin descripción</span>'}</p>
     </div>
 
+    <div class="section-title">Correcciones Inmediatas</div>
+    <div class="acr-grid">
+      ${correccionesHtml}
+    </div>
+
     <div class="section-title">Causas Raíz</div>
     <div class="acr-grid">
       ${causasHtml}
@@ -173,31 +188,62 @@ function buildAcrLeccionAprendidaHtml(data) {
 </html>`;
 }
 
-// Datos reales de la ACR #020
-const testData = {
-  consecutivo: '020',
-  cliente: 'Propias - S&P',
-  proceso: 'Employer of Record Sucursales',
-  descripcion: 'El resultado de la auditoría del IGSS a S&P Guatemala arrojó un valor a cancelar por la empresa por diferencias patronales y laborales, según la revisión. El valor que se debe cancelar es Q68.841 más intereses.',
-  causasRaiz: [
-    'No existe una política o sistema de validación para verificar los conceptos no salariales.',
-    'Causa raíz 2...',
-  ],
-  planAccion: [
-    'Revisar cotizaciones con abogados para dar respuesta al IGSS.',
-    'Redacción de la política.',
-    'Auditoría de enero a agosto de los conceptos liquidados en nómina.',
-  ],
-  acr_url: 'https://acr.solutionsandpayroll.com/dashboard/historial-acr/29',
-};
+// Cargar datos reales de la ACR desde la base de datos
+async function loadAcrData(consecutivo) {
+  const sql = neon(process.env.DATABASE_URL);
+
+  const [registro] = await sql`
+    SELECT id, consecutivo, cliente, proceso, descripcion
+    FROM acr_registros
+    WHERE consecutivo = ${consecutivo}
+  `;
+  if (!registro) throw new Error(`No se encontró una ACR con consecutivo "${consecutivo}"`);
+
+  const correcciones = await sql`
+    SELECT actividad FROM actividades_correccion WHERE acr_id = ${registro.id} ORDER BY orden
+  `;
+  const causasRaiz = await sql`
+    SELECT descripcion FROM causas_raiz WHERE acr_id = ${registro.id} ORDER BY orden
+  `;
+  const planAccion = await sql`
+    SELECT descripcion FROM actividades_plan WHERE acr_id = ${registro.id} ORDER BY orden
+  `;
+
+  return {
+    consecutivo: registro.consecutivo,
+    cliente: registro.cliente ?? '',
+    proceso: registro.proceso ?? '',
+    descripcion: registro.descripcion ?? '',
+    correcciones: correcciones.map((r) => r.actividad),
+    causasRaiz: causasRaiz.map((r) => r.descripcion),
+    planAccion: planAccion.map((r) => r.descripcion),
+    acr_url: `https://acr.solutionsandpayroll.com/dashboard/historial-acr/${registro.id}`,
+  };
+}
 
 // Enviar correo de prueba
 async function sendTestEmail() {
+  const consecutivo = process.argv[2] ?? '028';
+  const destinatario = 'automatizacion2@solutionsandpayroll.com';
+
   console.log('=== PRUEBA DE CORREO DE LECCIÓN APRENDIDA (ACR CERRADA) ===\n');
-  console.log('Enviando correo a: automatizacion2@solutionsandpayroll.com');
-  console.log('ACR:', testData.consecutivo);
+  console.log('Buscando ACR:', consecutivo);
+
+  let testData;
+  try {
+    testData = await loadAcrData(consecutivo);
+  } catch (error) {
+    console.error('✗ Error al consultar la base de datos:');
+    console.error(error.message);
+    process.exit(1);
+  }
+
+  console.log('Enviando correo a:', destinatario);
   console.log('Cliente:', testData.cliente);
   console.log('Proceso:', testData.proceso);
+  console.log('Correcciones:', testData.correcciones.length);
+  console.log('Causas raíz:', testData.causasRaiz.length);
+  console.log('Plan de acción:', testData.planAccion.length);
   console.log('');
 
   try {
@@ -205,14 +251,14 @@ async function sendTestEmail() {
     
     const info = await transporter.sendMail({
       from: EMAIL_FROM,
-      to: 'automatizacion2@solutionsandpayroll.com',
+      to: destinatario,
       subject: `LECCION APRENDIDA ACR ${testData.consecutivo}`,
       html: htmlContent,
     });
 
     console.log('✓ Correo enviado exitosamente');
     console.log('Message ID:', info.messageId);
-    console.log('\nPuedes revisar tu bandeja de entrada en: automatizacion2@solutionsandpayroll.com');
+    console.log(`\nPuedes revisar la bandeja de entrada en: ${destinatario}`);
   } catch (error) {
     console.error('✗ Error al enviar el correo:');
     console.error(error);

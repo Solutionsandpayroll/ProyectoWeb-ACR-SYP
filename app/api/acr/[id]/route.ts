@@ -439,6 +439,7 @@ export async function PUT(
     const estadoAnteriorGral = currentRegistro.estado ?? 'Abierta';
     if (nextEstado === 'Cerrada' && estadoAnteriorGral !== 'Cerrada') {
       // Obtener datos completos para el correo
+      const correccionesRows = await sql`SELECT actividad FROM actividades_correccion WHERE acr_id = ${id} ORDER BY orden`;
       const causasRaizRows = await sql`SELECT descripcion FROM causas_raiz WHERE acr_id = ${id} ORDER BY orden`;
       const actividadesPlanRows = await sql`SELECT descripcion FROM actividades_plan WHERE acr_id = ${id} ORDER BY orden`;
 
@@ -447,6 +448,7 @@ export async function PUT(
         cliente: currentRegistro.cliente ?? '',
         proceso: currentRegistro.proceso ?? '',
         descripcion: descripcion ?? currentRegistro.descripcion ?? '',
+        correcciones: correccionesRows.map((r: Record<string, unknown>) => r.actividad as string),
         causasRaiz: causasRaizRows.map((r: Record<string, unknown>) => r.descripcion as string),
         planAccion: actividadesPlanRows.map((r: Record<string, unknown>) => r.descripcion as string),
         acr_url: `https://acr.solutionsandpayroll.com/dashboard/historial-acr/${id}`,
